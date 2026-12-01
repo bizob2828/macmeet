@@ -65,7 +65,10 @@ final class AppController: NSObject, ObservableObject {
 
   /// Lets the mic/camera toggle shortcuts work even when MacMeet isn't the frontmost app.
   @Published var useSystemWideHotkeys: Bool {
-    didSet { defaults.set(useSystemWideHotkeys, forKey: Key.useSystemWideHotkeys) }
+    didSet {
+      defaults.set(useSystemWideHotkeys, forKey: Key.useSystemWideHotkeys)
+      applySystemWideHotkeys()
+    }
   }
 
   /// Asks before closing the main window disconnects a call. When off, closing the window leaves
@@ -133,14 +136,13 @@ final class AppController: NSObject, ObservableObject {
     ) ?? .previews
     super.init()
 
-    KeyboardShortcuts.onKeyDown(for: .toggleMicrophone) { [weak self] in
-      guard self?.useSystemWideHotkeys == true else { return }
+    KeyboardShortcuts.onKeyDown(for: .toggleMicrophone) {
       MeetController.shared.toggleMicrophone()
     }
-    KeyboardShortcuts.onKeyDown(for: .toggleCamera) { [weak self] in
-      guard self?.useSystemWideHotkeys == true else { return }
+    KeyboardShortcuts.onKeyDown(for: .toggleCamera) {
       MeetController.shared.toggleCamera()
     }
+    applySystemWideHotkeys()
 
     // See showWindow. By the time the user switches away, the window has settled on its Space.
     NotificationCenter.default.addObserver(
@@ -149,6 +151,17 @@ final class AppController: NSObject, ObservableObject {
       queue: .main
     ) { [weak self] _ in
       MainActor.assumeIsolated { _ = self?.window.collectionBehavior.remove(.moveToActiveSpace) }
+    }
+  }
+
+  /// Registering a handler claims the shortcut system-wide, swallowing it before the app's own
+  /// ⌘D/⌘E menu items see it. Unregister the shortcuts while the setting is off so those keys
+  /// reach the menu (and other apps) again.
+  private func applySystemWideHotkeys() {
+    if useSystemWideHotkeys {
+      KeyboardShortcuts.enable(.toggleMicrophone, .toggleCamera)
+    } else {
+      KeyboardShortcuts.disable(.toggleMicrophone, .toggleCamera)
     }
   }
 
