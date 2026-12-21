@@ -177,8 +177,9 @@ final class JoinMonitor: NSObject, ObservableObject, WKScriptMessageHandler {
       // The pre-join screen's mic/camera buttons can render before Meet actually requests the
       // camera/mic, so a click right as the screen appears can land before the real track exists
       // and get overwritten once it attaches. Reapplying here catches that real track too; it's a
-      // no-op once the preference is already satisfied.
-      MeetController.shared.applyJoinPreferences()
+      // no-op once the preference is already satisfied. It must not run once in the call, though:
+      // enabling the camera there starts new media too, and would mute the mic again.
+      MeetController.shared.applyJoinPreferences(skipIfInCall: true)
     }
   }
 }
