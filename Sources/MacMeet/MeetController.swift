@@ -189,8 +189,8 @@ final class MeetController: NSObject, ObservableObject {
 
   private static func joinPreferencesScript(muteMicrophone: Bool, turnOffCamera: Bool, skipIfInCall: Bool) -> String {
     let clicks = [
-      muteMicrophone ? "mic: click(/microphone/i, /^turn off/i)," : "",
-      turnOffCamera ? "camera: click(/camera/i, /^turn off/i)," : "",
+      muteMicrophone ? "mic: click('mic', /microphone/i, /^turn off/i)," : "",
+      turnOffCamera ? "camera: click('camera', /camera/i, /^turn off/i)," : "",
     ].joined()
     return """
     (() => {
@@ -210,7 +210,8 @@ final class MeetController: NSObject, ObservableObject {
         }
       };
 
-      const click = (labelPattern, actionPattern) => {
+      const click = (kind, labelPattern, actionPattern) => {
+        if (window.__macmeetUserChose?.[kind]) return { found: false, userChose: true, ariaLabel: null };
         const element = [...document.querySelectorAll('[aria-label]')].find((element) =>
           labelPattern.test(element.getAttribute('aria-label')) &&
           actionPattern.test(element.getAttribute('aria-label')) &&

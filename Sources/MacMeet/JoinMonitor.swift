@@ -14,6 +14,8 @@ final class JoinMonitor: NSObject, ObservableObject, WKScriptMessageHandler {
   /// True from the start of a meeting page load until Meet shows a screen or gives up.
   @Published private(set) var isJoining = false
 
+  /// Whether Meet showed a pre-join screen for the current meeting page.
+  private var sawPreJoin = false
   private var startTime: CFTimeInterval?
   private var timeout: Task<Void, Never>?
 
@@ -82,6 +84,24 @@ final class JoinMonitor: NSObject, ObservableObject, WKScriptMessageHandler {
         });
       }
 
+      // Remembers which of the mic and camera the user has toggled themselves on this meeting
+      // page, by clicking the button or pressing its shortcut. Real input is trusted; the clicks
+      // MacMeet's join preferences dispatch are not. Once the user has chosen, the preferences
+      // leave that control alone, so turning the mic or camera on in the lobby sticks.
+      window.__macmeetUserChose = { mic: false, camera: false };
+      document.addEventListener('click', (event) => {
+        if (!event.isTrusted || !(event.target instanceof Element)) return;
+        const label = event.target.closest('[aria-label]')?.getAttribute('aria-label') ?? '';
+        if (!/^turn (on|off)/i.test(label)) return;
+        if (/microphone/i.test(label)) window.__macmeetUserChose.mic = true;
+        if (/camera/i.test(label)) window.__macmeetUserChose.camera = true;
+      }, true);
+      document.addEventListener('keydown', (event) => {
+        if (!event.isTrusted || !(event.metaKey || event.ctrlKey)) return;
+        if (event.key === 'd') window.__macmeetUserChose.mic = true;
+        if (event.key === 'e') window.__macmeetUserChose.camera = true;
+      }, true);
+
       // Meet's screens, recognized by their visible buttons. Each is reported once per meeting page.
       const isVisible = (element) => element.getClientRects().length > 0;
       const buttonText = () => [...document.querySelectorAll('button, [role="button"]')]
@@ -99,6 +119,7 @@ final class JoinMonitor: NSObject, ObservableObject, WKScriptMessageHandler {
         if (location.pathname !== path) {
           path = location.pathname;
           seen = new Set();
+          window.__macmeetUserChose = { mic: false, camera: false };
           if (meetingPath.test(path)) post('meeting opened', path);
         }
         if (!meetingPath.test(path) || seen.has('in call')) return;
@@ -124,6 +145,7 @@ final class JoinMonitor: NSObject, ObservableObject, WKScriptMessageHandler {
       return
     }
     guard !isJoining else { return }
+    sawPreJoin = false
     startTime = CACurrentMediaTime()
     isJoining = true
     log("loading \(url?.absoluteString ?? "")")
@@ -171,7 +193,14 @@ final class JoinMonitor: NSObject, ObservableObject, WKScriptMessageHandler {
     if event == "screen shown" {
       // Most joins show a pre-join lobby first. Starting your own ad hoc meeting skips straight
       // to the in-call screen instead, so that needs the same mic/camera preferences applied.
-      if detail == "pre-join" || detail == "in call" { MeetController.shared.applyJoinPreferences() }
+      // After a pre-join screen, the user has already had their say there, so leave an in-call
+      // screen alone.
+      if detail == "pre-join" {
+        sawPreJoin = true
+        MeetController.shared.applyJoinPreferences()
+      } else if detail == "in call", !sawPreJoin {
+        MeetController.shared.applyJoinPreferences()
+      }
       finish("Meet showed its \(detail) screen")
     } else if event == "media started" {
       // The pre-join screen's mic/camera buttons can render before Meet actually requests the
@@ -179,7 +208,15 @@ final class JoinMonitor: NSObject, ObservableObject, WKScriptMessageHandler {
       // and get overwritten once it attaches. Reapplying here catches that real track too; it's a
       // no-op once the preference is already satisfied. It must not run once in the call, though:
       // enabling the camera there starts new media too, and would mute the mic again.
+      //
+      // Meet also flips the mic button back on a moment after the new track attaches, which a
+      // click made right now can precede, so try again shortly after as well.
       MeetController.shared.applyJoinPreferences(skipIfInCall: true)
+      for delay in [0.5, 1.5] {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+          MeetController.shared.applyJoinPreferences(skipIfInCall: true)
+        }
+      }
     }
   }
 }
