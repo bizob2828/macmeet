@@ -398,7 +398,7 @@ extension MeetController: WKUIDelegate {
     _ webView: WKWebView,
     runJavaScriptAlertPanelWithMessage message: String,
     initiatedByFrame frame: WKFrameInfo,
-    completionHandler: @escaping @Sendable () -> Void
+    completionHandler: @escaping @MainActor @Sendable () -> Void
   ) {
     let alert = NSAlert()
     alert.messageText = message
